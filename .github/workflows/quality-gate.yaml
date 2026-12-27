@@ -1,0 +1,159 @@
+# Deterministic PR quality gate.
+#
+# On a PR to main: run crapper (CRAP / cyclomatic complexity) and dryer
+# (structural duplication) on the code the PR changes, then fail the check
+# when a changed function reaches CRAP 10 or a changed duplicate reaches
+# similarity 0.8.
+#
+# If the tools cannot run at all, the check stays green and the reason is
+# posted as a PR comment: a tool that never ran is not a threshold violation,
+# and blocking the PR on it only hides the cause. Every run leaves a comment:
+# pass, threshold failure, or why the gate could not run.
+#
+# The workflow runs on `pull_request_target` so fork PRs are not held behind
+# the first-time-contributor approval gate. The checkout points at the PR head
+# explicitly and keeps the token out of .git/config so fork code cannot read it.
+name: quality-gate
+
+on:
+  pull_request_target:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# One gate run per PR: a newer commit supersedes an in-flight run.
+concurrency:
+  group: quality-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # pull_request_target checks out the base branch by default, so point it
+      # at the PR head explicitly.
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the three-dot diff against master is computable.
+          fetch-depth: 0
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          # actions/checkout refuses fork code in a pull_request_target
+          # workflow unless this is set.
+          allow-unsafe-pr-checkout: true
+          # Keep the write token out of .git/config while fork code runs.
+          persist-credentials: false
+
+      - name: Fetch base branch
+        run: git fetch --no-tags origin "$GITHUB_BASE_REF"
+
+      # crapper runs the Java coverage command itself (Maven + JaCoCo), so the
+      # gate needs the same JDK the project builds with.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The gate resolves JaCoCo from the command line, outside pom.xml, so
+      # hash quality_gate.py (where the version is pinned) into the key. The
+      # cache is populated by warm-quality-gate-cache.yaml on push to master:
+      # pull_request_target runs get a read-only cache token and cannot save.
+      - name: Restore Maven repository
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-quality-gate-${{ runner.os }}-${{ hashFiles('pom.xml', 'scripts/quality_gate.py') }}
+          restore-keys: maven-quality-gate-${{ runner.os }}-
+
+      # crapper calls `mvn` itself rather than the project wrapper.
+      - name: Install Maven
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
+
+      # Warm the command-line JaCoCo plugin into the cached repository before
+      # the gate runs, retrying Maven Central 429s. If it still cannot be
+      # fetched, the gate reports that CRAP was not scored, as before.
+      - name: Warm JaCoCo Maven plugin
+        run: |
+          log="$RUNNER_TEMP/jacoco-warm.log"
+          for attempt in 1 2 3 4; do
+            if mvn -B -ntp -q org.jacoco:jacoco-maven-plugin:0.8.12:help >"$log" 2>&1; then
+              echo "JaCoCo Maven plugin ready (attempt ${attempt})."
+              exit 0
+            fi
+            if [ "${attempt}" -lt 4 ]; then
+              delay=$((attempt * 10))
+              echo "::warning::JaCoCo Maven plugin download failed (attempt ${attempt}/4); retrying in ${delay}s."
+              sleep "${delay}"
+            fi
+          done
+          cat "$log"
+          echo "::warning::Could not download the JaCoCo Maven plugin; the quality gate will report it."
+
+      - name: Install crapper and dryer
+        run: |
+          python3 -m venv "$RUNNER_TEMP/quality-gate-venv"
+          "$RUNNER_TEMP/quality-gate-venv/bin/pip" install --quiet \
+            'git+https://github.com/unclebob/crapper@fdd0c01387e4211c74b23c2cdd11c06d90883838' \
+            'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
+            'tree-sitter-language-pack<2'
+
+      # Exit 0 means the gates passed and the report is posted as a comment.
+      # Exit 1 means a threshold was broken: the job fails and the report is
+      # posted as a comment. Exit 3 means the tools could not run: the job
+      # stays green and the reason is posted as a comment instead, so the PR
+      # is not blocked by a missing tool while nobody can see why.
+      - name: Run quality gate
+        id: gate
+        run: |
+          set +e
+          "$RUNNER_TEMP/quality-gate-venv/bin/python" scripts/quality_gate.py \
+            --base "origin/${GITHUB_BASE_REF:-main}" \
+            --note-file "$RUNNER_TEMP/gate-note.md" \
+            > "$RUNNER_TEMP/gate-out.md" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/gate-out.md"
+          if [ "$code" -eq 0 ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$code" -eq 3 ]; then
+            echo "could_not_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$code" -eq 1 ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+
+      - name: Comment why the gate could not run
+        if: steps.gate.outputs.could_not_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" \
+            --body-file "$RUNNER_TEMP/gate-note.md"
+
+      - name: Comment the gate report
+        if: always() && (steps.gate.outputs.failed == 'true' || steps.gate.outputs.passed == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.gate.outputs.failed }}" = "true" ]; then
+            header="## Quality gate failed"
+            footer="The CRAP and duplication thresholds are not met for this pull request. Fix the findings above, then push again."
+          else
+            header="## Quality gate passed"
+            footer="The CRAP and duplication thresholds are met for this pull request."
+          fi
+          {
+            echo "$header"
+            echo
+            echo '```'
+            sed -n '/^CRAP gate:/,$p' "$RUNNER_TEMP/gate-out.md"
+            echo '```'
+            echo
+            echo "$footer"
+          } > "$RUNNER_TEMP/gate-comment.md"
+          gh pr comment "${{ github.event.pull_request.number }}" \
+            --body-file "$RUNNER_TEMP/gate-comment.md"
