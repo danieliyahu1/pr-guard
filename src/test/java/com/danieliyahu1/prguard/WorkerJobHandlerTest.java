@@ -22,6 +22,12 @@ class WorkerJobHandlerTest {
 				"master", "https://github.com/owner/repo.git", 42L);
 	}
 
+	private static PrGuardProperties props(Path tempDir) {
+		return new PrGuardProperties("s", "1", "k", "o", true,
+				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", tempDir.toString(),
+				"/app/business-review.yaml", "opencode");
+	}
+
 	@Test
 	void clonesRunsGateAndCleansWorkspaceEvenOnFailure(@TempDir Path tempDir) {
 		List<String> calls = new ArrayList<>();
@@ -43,16 +49,37 @@ class WorkerJobHandlerTest {
 			seen[1] = repoRoot;
 			return new GateResult(1, "FAIL", "note");
 		};
-		PrGuardProperties props = new PrGuardProperties("s", "1", "k", "o", true,
-				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", tempDir.toString());
-		WorkerJobHandler handler = new WorkerJobHandler(cloner, gate, new SerialJobQueue(), props);
+		WorkerJobHandler handler = new WorkerJobHandler(cloner, gate,
+				(repo, baseRef) -> "No issues found.",
+				(job, body) -> calls.add("comment:" + body),
+				new SerialJobQueue(), props(tempDir));
 
 		handler.handle(job());
 
-		assertThat(calls).containsExactly("clone", "gate:master");
+		assertThat(calls).containsExactly("clone", "gate:master", "comment:No issues found.");
 		assertThat(seen[0]).isEqualTo(tempDir.resolve("owner_repo-pr-7"));
 		assertThat(seen[1]).isEqualTo(tempDir.resolve("owner_repo-pr-7").resolve("repo"));
 		assertThat(Files.exists(seen[0])).isFalse();
+	}
+
+	@Test
+	void businessReviewIsAdvisoryAndNeverFailsTheJob(@TempDir Path tempDir) {
+		List<String> calls = new ArrayList<>();
+		RepositoryCloner cloner = (job, workspace) -> workspace;
+		com.danieliyahu1.prguard.worker.QualityGate gate = (repoRoot, noteFile, baseRef) -> {
+			calls.add("gate");
+			return new GateResult(0, "PASS", null);
+		};
+		WorkerJobHandler handler = new WorkerJobHandler(cloner, gate,
+				(repo, baseRef) -> {
+					throw new IllegalStateException("agent offline");
+				},
+				(job, body) -> calls.add("comment"),
+				new SerialJobQueue(), props(tempDir));
+
+		handler.handle(job());
+
+		assertThat(calls).containsExactly("gate");
 	}
 
 	@Test
@@ -75,9 +102,10 @@ class WorkerJobHandlerTest {
 			gateCalls.add(baseRef);
 			return new GateResult(0, "", null);
 		};
-		PrGuardProperties props = new PrGuardProperties("s", "1", "k", "o", true,
-				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", tempDir.toString());
-		new WorkerJobHandler(cloner, gate, queue, props).handle(running);
+		new WorkerJobHandler(cloner, gate, (repo, baseRef) -> {
+			gateCalls.add("review");
+			return "should not run";
+		}, (j, body) -> gateCalls.add("comment"), queue, props(tempDir)).handle(running);
 		assertThat(gateCalls).isEmpty();
 	}
 

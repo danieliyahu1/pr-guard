@@ -117,13 +117,22 @@ class GitHubAppAuthTest {
 		KeyPair pair = rsaKeyPair();
 		String key = pem(pair, "PRIVATE KEY", pair.getPrivate().getEncoded());
 		PrGuardProperties props = new PrGuardProperties("secret", "999", key, "opencode", true,
-				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces");
+				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces",
+				"/app/business-review.yaml", "opencode");
 		AtomicReference<String> seenJwt = new AtomicReference<>();
 		AtomicLong seenInstallation = new AtomicLong();
-		GitHubApi fakeApi = (jwt, installationId) -> {
-			seenJwt.set(jwt);
-			seenInstallation.set(installationId);
-			return new InstallationToken("ghs_token", Instant.parse("2026-12-27T13:00:00Z"));
+		GitHubApi fakeApi = new GitHubApi() {
+			@Override
+			public InstallationToken createInstallationToken(String jwt, long installationId) {
+				seenJwt.set(jwt);
+				seenInstallation.set(installationId);
+				return new InstallationToken("ghs_token", Instant.parse("2026-12-27T13:00:00Z"));
+			}
+
+			@Override
+			public void postPullRequestComment(String token, String repo, int prNumber, String body) {
+				throw new UnsupportedOperationException();
+			}
 		};
 		Clock fixed = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
 		InstallationTokenService service = new InstallationTokenService(props, fakeApi, fixed);
@@ -142,8 +151,19 @@ class GitHubAppAuthTest {
 	@Test
 	void serviceFailsClearlyWhenAppIdOrKeyMissing() {
 		PrGuardProperties missing = new PrGuardProperties("secret", "", "", "", true,
-				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces");
-		GitHubApi fakeApi = (jwt, id) -> new InstallationToken("t", Instant.now());
+				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces",
+				"/app/business-review.yaml", "opencode");
+		GitHubApi fakeApi = new GitHubApi() {
+			@Override
+			public InstallationToken createInstallationToken(String jwt, long installationId) {
+				return new InstallationToken("t", Instant.now());
+			}
+
+			@Override
+			public void postPullRequestComment(String token, String repo, int prNumber, String body) {
+				throw new UnsupportedOperationException();
+			}
+		};
 		InstallationTokenService service = new InstallationTokenService(missing, fakeApi);
 		assertThatThrownBy(() -> service.tokenFor(1L))
 				.isInstanceOf(IllegalStateException.class)

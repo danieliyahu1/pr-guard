@@ -1,7 +1,9 @@
 package com.danieliyahu1.prguard.worker;
 
 import com.danieliyahu1.prguard.config.PrGuardProperties;
+import com.danieliyahu1.prguard.github.IssueCommenter;
 import com.danieliyahu1.prguard.queue.SerialJobQueue;
+import com.danieliyahu1.prguard.review.BusinessReview;
 import com.danieliyahu1.prguard.webhook.PullRequestJob;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,8 +15,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Default worker: clean workspace, clone PR head, run the quality gate, clean up.
- * Writing check runs / PR comments from the result is PRGD-11.
+ * Default worker: clean workspace, clone PR head, run the quality gate, run the
+ * advisory business review and post its comment. Check runs are PRGD-11.
  */
 @Component
 public class WorkerJobHandler implements JobHandler {
@@ -27,13 +29,17 @@ public class WorkerJobHandler implements JobHandler {
 
 	private final RepositoryCloner cloner;
 	private final QualityGate gate;
+	private final BusinessReview review;
+	private final IssueCommenter commenter;
 	private final SerialJobQueue queue;
 	private final PrGuardProperties properties;
 
-	public WorkerJobHandler(RepositoryCloner cloner, QualityGate gate, SerialJobQueue queue,
-			PrGuardProperties properties) {
+	public WorkerJobHandler(RepositoryCloner cloner, QualityGate gate, BusinessReview review,
+			IssueCommenter commenter, SerialJobQueue queue, PrGuardProperties properties) {
 		this.cloner = cloner;
 		this.gate = gate;
+		this.review = review;
+		this.commenter = commenter;
 		this.queue = queue;
 		this.properties = properties;
 	}
@@ -61,10 +67,29 @@ public class WorkerJobHandler implements JobHandler {
 			}
 			GateResult result = gate.run(repo, workspace.resolve("gate-note.md"), job.baseRef());
 			log.info("job {} gate={} exit={}", job.key(), statusFor(result.exitCode()), result.exitCode());
+			postBusinessReview(job, repo);
 		} catch (IOException error) {
 			throw new IllegalStateException("workspace setup failed for " + job.key(), error);
 		} finally {
 			deleteRecursively(workspace);
+		}
+	}
+
+	private void postBusinessReview(PullRequestJob job, Path repo) {
+		if (queue.isCancelled(job)) {
+			return;
+		}
+		try {
+			String body = review.review(repo, job.baseRef());
+			if (body != null && !body.isBlank()) {
+				commenter.comment(job, body);
+				log.info("job {} business review comment posted", job.key());
+			} else {
+				log.info("job {} business review produced no comment", job.key());
+			}
+		} catch (Exception error) {
+			// Advisory only: a review failure never fails the check or the job.
+			log.warn("business review failed for {} (advisory): {}", job.key(), error.toString());
 		}
 	}
 

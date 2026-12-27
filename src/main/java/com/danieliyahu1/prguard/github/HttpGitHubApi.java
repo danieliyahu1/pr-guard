@@ -56,4 +56,31 @@ public class HttpGitHubApi implements GitHubApi {
 			throw new IllegalStateException("GitHub token request failed", error);
 		}
 	}
+
+	@Override
+	public void postPullRequestComment(String installationToken, String repo, int prNumber, String body) {
+		try {
+			String json = MAPPER.writeValueAsString(java.util.Map.of("body", body));
+			HttpRequest request = HttpRequest.newBuilder()
+					.uri(URI.create(API_ROOT + "/repos/" + repo + "/issues/" + prNumber + "/comments"))
+					.timeout(Duration.ofSeconds(30))
+					.header("Authorization", "Bearer " + installationToken)
+					.header("Accept", "application/vnd.github+json")
+					.header("X-GitHub-Api-Version", "2022-11-28")
+					.header("Content-Type", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofString(json))
+					.build();
+			HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+			if (response.statusCode() != 201 && response.statusCode() != 200) {
+				throw new IllegalStateException("GitHub comment request failed with HTTP " + response.statusCode());
+			}
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("GitHub comment request interrupted", interrupted);
+		} catch (IllegalStateException error) {
+			throw error;
+		} catch (Exception error) {
+			throw new IllegalStateException("GitHub comment request failed", error);
+		}
+	}
 }

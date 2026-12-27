@@ -95,6 +95,8 @@ Configuration comes from environment variables:
 | `QUALITY_GATE_SCRIPT` | Path to `scripts/quality_gate.py` (default `/app/scripts/quality_gate.py`) |
 | `QUALITY_GATE_PYTHON` | Python with crapper/dryer installed (default `/opt/quality-gate/bin/python`) |
 | `WORKSPACE_ROOT` | Per-job clean clone/workspace root (default `/data/workspaces`) |
+| `BUSINESS_REVIEW_CONFIG` | Path to `business-review.yaml` (default `/app/business-review.yaml`) |
+| `OPENCODE_COMMAND` | OpenCode CLI binary (default `opencode`) |
 
 ## Deploy
 

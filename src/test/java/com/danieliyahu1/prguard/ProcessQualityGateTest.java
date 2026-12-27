@@ -12,7 +12,8 @@ class ProcessQualityGateTest {
 	@Test
 	void buildsGateCommandWithBaseRootAndNoteFile() {
 		PrGuardProperties props = new PrGuardProperties("s", "1", "k", "o", true,
-				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces");
+				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces",
+				"/app/business-review.yaml", "opencode");
 		ProcessQualityGate gate = new ProcessQualityGate(props);
 		Path repo = Path.of("data", "repo");
 		Path note = Path.of("data", "note.md");

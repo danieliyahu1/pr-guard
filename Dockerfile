@@ -1,5 +1,12 @@
 # ==============================================================================
-# Stage 1: Build the Spring Boot fat JAR (Java 21 / Maven)
+# Stage 1: Node stage with the OpenCode CLI for the business-review agent
+# ==============================================================================
+FROM node:lts-slim AS node
+
+RUN npm install -g --allow-scripts=@opencode/cli @opencode/cli@2
+
+# ==============================================================================
+# Stage 2: Build the Spring Boot fat JAR (Java 21 / Maven)
 # ==============================================================================
 FROM eclipse-temurin:21-jdk-alpine AS build
 
@@ -14,7 +21,7 @@ RUN ./mvnw package -DskipTests -B && \
     mv target/*.jar target/app.jar
 
 # ==============================================================================
-# Stage 2: Runtime image (JDK 21 + Maven + Python quality gate venv)
+# Stage 3: Runtime image (JDK 21 + Maven + Python quality gate + opencode CLI)
 # ==============================================================================
 FROM eclipse-temurin:21-jdk-jammy AS runtime
 
@@ -31,6 +38,10 @@ RUN python3 -m venv /opt/quality-gate \
       'git+https://github.com/unclebob/crapper@fdd0c01387e4211c74b23c2cdd11c06d90883838' \
       'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
       'tree-sitter-language-pack<2'
+
+# Node + `opencode run` for the advisory business review.
+COPY --from=node /usr/local/bin /usr/local/bin
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 
 RUN useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin prguard \
     && mkdir -p /app /data/workspaces && chown -R prguard:prguard /app /data

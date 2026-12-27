@@ -14,5 +14,7 @@ public record PrGuardProperties(
 		boolean workerEnabled,
 		String qualityGateScript,
 		String qualityGatePython,
-		String workspaceRoot) {
+		String workspaceRoot,
+		String businessReviewConfig,
+		String opencodeCommand) {
 }
