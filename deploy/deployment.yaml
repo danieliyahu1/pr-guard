@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          image: ghcr.io/danieliyahu1/pr-guard:sha-0000000000000000000000000000000000000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: ghcr.io/danieliyahu1/pr-guard:sha-6c6448b963c0496861c851aa900bf9e9db89719e@sha256:fe2b1f797ee9edc49dc02526391f2ece2323653acf0d670fc3bb5586b703c110
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
