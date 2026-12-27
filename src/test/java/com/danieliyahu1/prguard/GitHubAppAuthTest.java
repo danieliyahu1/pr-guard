@@ -133,6 +133,11 @@ class GitHubAppAuthTest {
 			public void postPullRequestComment(String token, String repo, int prNumber, String body) {
 				throw new UnsupportedOperationException();
 			}
+
+			@Override
+			public void postCheckRun(String token, String repo, com.danieliyahu1.prguard.github.CheckRun run) {
+				throw new UnsupportedOperationException();
+			}
 		};
 		Clock fixed = Clock.fixed(Instant.parse("2026-12-27T12:00:00Z"), ZoneOffset.UTC);
 		InstallationTokenService service = new InstallationTokenService(props, fakeApi, fixed);
@@ -161,6 +166,11 @@ class GitHubAppAuthTest {
 
 			@Override
 			public void postPullRequestComment(String token, String repo, int prNumber, String body) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public void postCheckRun(String token, String repo, com.danieliyahu1.prguard.github.CheckRun run) {
 				throw new UnsupportedOperationException();
 			}
 		};

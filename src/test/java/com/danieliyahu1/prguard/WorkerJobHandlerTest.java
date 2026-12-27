@@ -29,7 +29,7 @@ class WorkerJobHandlerTest {
 	}
 
 	@Test
-	void clonesRunsGateAndCleansWorkspaceEvenOnFailure(@TempDir Path tempDir) {
+	void clonesRunsGatePublishesAndCleansWorkspaceEvenOnFailure(@TempDir Path tempDir) {
 		List<String> calls = new ArrayList<>();
 		Path[] seen = new Path[2];
 		RepositoryCloner cloner = (job, workspace) -> {
@@ -50,13 +50,14 @@ class WorkerJobHandlerTest {
 			return new GateResult(1, "FAIL", "note");
 		};
 		WorkerJobHandler handler = new WorkerJobHandler(cloner, gate,
+				(job, result) -> calls.add("publish:" + result.exitCode()),
 				(repo, baseRef) -> "No issues found.",
 				(job, body) -> calls.add("comment:" + body),
 				new SerialJobQueue(), props(tempDir));
 
 		handler.handle(job());
 
-		assertThat(calls).containsExactly("clone", "gate:master", "comment:No issues found.");
+		assertThat(calls).containsExactly("clone", "gate:master", "publish:1", "comment:No issues found.");
 		assertThat(seen[0]).isEqualTo(tempDir.resolve("owner_repo-pr-7"));
 		assertThat(seen[1]).isEqualTo(tempDir.resolve("owner_repo-pr-7").resolve("repo"));
 		assertThat(Files.exists(seen[0])).isFalse();
@@ -71,6 +72,7 @@ class WorkerJobHandlerTest {
 			return new GateResult(0, "PASS", null);
 		};
 		WorkerJobHandler handler = new WorkerJobHandler(cloner, gate,
+				(job, result) -> calls.add("publish"),
 				(repo, baseRef) -> {
 					throw new IllegalStateException("agent offline");
 				},
@@ -79,7 +81,7 @@ class WorkerJobHandlerTest {
 
 		handler.handle(job());
 
-		assertThat(calls).containsExactly("gate");
+		assertThat(calls).containsExactly("gate", "publish");
 	}
 
 	@Test
@@ -102,10 +104,11 @@ class WorkerJobHandlerTest {
 			gateCalls.add(baseRef);
 			return new GateResult(0, "", null);
 		};
-		new WorkerJobHandler(cloner, gate, (repo, baseRef) -> {
-			gateCalls.add("review");
-			return "should not run";
-		}, (j, body) -> gateCalls.add("comment"), queue, props(tempDir)).handle(running);
+		new WorkerJobHandler(cloner, gate, (job, result) -> gateCalls.add("publish"),
+				(repo, baseRef) -> {
+					gateCalls.add("review");
+					return "should not run";
+				}, (j, body) -> gateCalls.add("comment"), queue, props(tempDir)).handle(running);
 		assertThat(gateCalls).isEmpty();
 	}
 

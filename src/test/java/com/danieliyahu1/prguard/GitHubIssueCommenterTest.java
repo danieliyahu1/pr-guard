@@ -39,6 +39,11 @@ class GitHubIssueCommenterTest {
 			public void postPullRequestComment(String token, String repo, int prNumber, String body) {
 				posts.add(token + "|" + repo + "#" + prNumber + "|" + body);
 			}
+
+			@Override
+			public void postCheckRun(String token, String repo, com.danieliyahu1.prguard.github.CheckRun run) {
+				throw new UnsupportedOperationException();
+			}
 		};
 		GitHubIssueCommenter commenter = new GitHubIssueCommenter(props, new InstallationTokenService(props, api), api);
 		PullRequestJob job = PullRequestJob.of("owner/repo#7", "owner/repo", 7, "opened", "abc",
@@ -62,6 +67,11 @@ class GitHubIssueCommenterTest {
 
 			@Override
 			public void postPullRequestComment(String token, String repo, int prNumber, String body) {
+				throw new AssertionError("should not post");
+			}
+
+			@Override
+			public void postCheckRun(String token, String repo, com.danieliyahu1.prguard.github.CheckRun run) {
 				throw new AssertionError("should not post");
 			}
 		};

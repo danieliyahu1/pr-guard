@@ -29,15 +29,18 @@ public class WorkerJobHandler implements JobHandler {
 
 	private final RepositoryCloner cloner;
 	private final QualityGate gate;
+	private final GatePublisher gatePublisher;
 	private final BusinessReview review;
 	private final IssueCommenter commenter;
 	private final SerialJobQueue queue;
 	private final PrGuardProperties properties;
 
-	public WorkerJobHandler(RepositoryCloner cloner, QualityGate gate, BusinessReview review,
-			IssueCommenter commenter, SerialJobQueue queue, PrGuardProperties properties) {
+	public WorkerJobHandler(RepositoryCloner cloner, QualityGate gate, GatePublisher gatePublisher,
+			BusinessReview review, IssueCommenter commenter, SerialJobQueue queue,
+			PrGuardProperties properties) {
 		this.cloner = cloner;
 		this.gate = gate;
+		this.gatePublisher = gatePublisher;
 		this.review = review;
 		this.commenter = commenter;
 		this.queue = queue;
@@ -67,6 +70,7 @@ public class WorkerJobHandler implements JobHandler {
 			}
 			GateResult result = gate.run(repo, workspace.resolve("gate-note.md"), job.baseRef());
 			log.info("job {} gate={} exit={}", job.key(), statusFor(result.exitCode()), result.exitCode());
+			gatePublisher.publish(job, result);
 			postBusinessReview(job, repo);
 		} catch (IOException error) {
 			throw new IllegalStateException("workspace setup failed for " + job.key(), error);
