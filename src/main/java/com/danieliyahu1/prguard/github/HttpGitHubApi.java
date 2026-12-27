@@ -1,0 +1,59 @@
+package com.danieliyahu1.prguard.github;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Calls GitHub's REST API to mint installation access tokens.
+ */
+@Component
+public class HttpGitHubApi implements GitHubApi {
+
+	private static final String API_ROOT = "https://api.github.com";
+	private static final ObjectMapper MAPPER = new ObjectMapper();
+
+	private final HttpClient client;
+
+	public HttpGitHubApi() {
+		this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+	}
+
+	@Override
+	public InstallationToken createInstallationToken(String appJwt, long installationId) {
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create(API_ROOT + "/app/installations/" + installationId + "/access_tokens"))
+				.timeout(Duration.ofSeconds(15))
+				.header("Authorization", "Bearer " + appJwt)
+				.header("Accept", "application/vnd.github+json")
+				.header("X-GitHub-Api-Version", "2022-11-28")
+				.POST(HttpRequest.BodyPublishers.noBody())
+				.build();
+		try {
+			HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+			if (response.statusCode() != 201 && response.statusCode() != 200) {
+				throw new IllegalStateException("GitHub token request failed with HTTP " + response.statusCode());
+			}
+			JsonNode body = MAPPER.readTree(response.body());
+			String token = body.path("token").asText("");
+			String expires = body.path("expires_at").asText("");
+			if (token.isEmpty() || expires.isEmpty()) {
+				throw new IllegalStateException("GitHub token response missing token or expires_at");
+			}
+			return new InstallationToken(token, Instant.parse(expires));
+		} catch (InterruptedException interrupted) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("GitHub token request interrupted", interrupted);
+		} catch (IllegalStateException error) {
+			throw error;
+		} catch (Exception error) {
+			throw new IllegalStateException("GitHub token request failed", error);
+		}
+	}
+}
