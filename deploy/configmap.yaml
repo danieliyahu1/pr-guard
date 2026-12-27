@@ -10,5 +10,8 @@ data:
   # Dedicated internal metrics/probes port. Never part of the public Service.
   METRICS_PORT: "9090"
   DATA_DIR: /data
+  QUALITY_GATE_SCRIPT: /app/scripts/quality_gate.py
+  QUALITY_GATE_PYTHON: /opt/quality-gate/bin/python
+  WORKSPACE_ROOT: /data/workspaces
   LOG_LEVEL: info
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError

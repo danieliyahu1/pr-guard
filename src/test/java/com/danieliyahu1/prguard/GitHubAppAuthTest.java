@@ -116,7 +116,8 @@ class GitHubAppAuthTest {
 	void serviceSendsSignedJwtAndReturnsInstallationToken() throws Exception {
 		KeyPair pair = rsaKeyPair();
 		String key = pem(pair, "PRIVATE KEY", pair.getPrivate().getEncoded());
-		PrGuardProperties props = new PrGuardProperties("secret", "999", key, "opencode", true);
+		PrGuardProperties props = new PrGuardProperties("secret", "999", key, "opencode", true,
+				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces");
 		AtomicReference<String> seenJwt = new AtomicReference<>();
 		AtomicLong seenInstallation = new AtomicLong();
 		GitHubApi fakeApi = (jwt, installationId) -> {
@@ -140,7 +141,8 @@ class GitHubAppAuthTest {
 
 	@Test
 	void serviceFailsClearlyWhenAppIdOrKeyMissing() {
-		PrGuardProperties missing = new PrGuardProperties("secret", "", "", "", true);
+		PrGuardProperties missing = new PrGuardProperties("secret", "", "", "", true,
+				"/app/scripts/quality_gate.py", "/opt/quality-gate/bin/python", "/data/workspaces");
 		GitHubApi fakeApi = (jwt, id) -> new InstallationToken("t", Instant.now());
 		InstallationTokenService service = new InstallationTokenService(missing, fakeApi);
 		assertThatThrownBy(() -> service.tokenFor(1L))

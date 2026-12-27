@@ -11,5 +11,8 @@ public record PrGuardProperties(
 		String githubAppId,
 		String githubAppPrivateKey,
 		String opencodeApiKey,
-		boolean workerEnabled) {
+		boolean workerEnabled,
+		String qualityGateScript,
+		String qualityGatePython,
+		String workspaceRoot) {
 }

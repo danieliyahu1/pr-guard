@@ -14,22 +14,32 @@ RUN ./mvnw package -DskipTests -B && \
     mv target/*.jar target/app.jar
 
 # ==============================================================================
-# Stage 2: Runtime image (arm64-friendly Alpine, JDK 21 + Maven + Python)
+# Stage 2: Runtime image (JDK 21 + Maven + Python quality gate venv)
 # ==============================================================================
-FROM eclipse-temurin:21-jdk-alpine AS runtime
+FROM eclipse-temurin:21-jdk-jammy AS runtime
 
-# The worker runs `mvn`/JaCoCo against reviewed Java projects, so the runtime
-# carries Maven, git and Python (for scripts/quality_gate.py).
-RUN apk add --no-cache tini git maven python3
+ENV DEBIAN_FRONTEND=noninteractive
 
-RUN addgroup -S -g 10001 prguard && adduser -S -u 10001 -G prguard prguard
-RUN mkdir -p /app /data && chown -R prguard:prguard /app /data
+# The worker runs git, Maven/JaCoCo and Python (crapper + dryer) against the
+# reviewed Java/Maven project, so all of them live in the image.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      tini git maven python3 python3-venv ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/quality-gate \
+    && /opt/quality-gate/bin/pip install --no-cache-dir --quiet \
+      'git+https://github.com/unclebob/crapper@fdd0c01387e4211c74b23c2cdd11c06d90883838' \
+      'git+https://github.com/unclebob/dryer@ad371d460854b937039410d2c3889a4da94a753a' \
+      'tree-sitter-language-pack<2'
+
+RUN useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin prguard \
+    && mkdir -p /app /data/workspaces && chown -R prguard:prguard /app /data
 
 COPY --from=build --chown=prguard:prguard /build/target/app.jar /app/app.jar
 COPY --chown=prguard:prguard scripts/ /app/scripts/
 COPY --chown=prguard:prguard business-review.yaml /app/business-review.yaml
 
-USER prguard
+USER 10001
 WORKDIR /app
 
 EXPOSE 8080 9090

@@ -40,7 +40,9 @@ src/main/java/com/danieliyahu1/prguard/
 ├── queue/SerialJobQueue.java          serial queue, newer push cancels older
 └── worker/
     ├── JobHandler.java                job processing contract
-    ├── LoggingJobHandler.java         placeholder until PRGD-9
+    ├── WorkerJobHandler.java          clean workspace, clone PR, run gate, cleanup
+    ├── GitCliRepositoryCloner.java    fetch refs/pull/N/head + base branch with token
+    ├── ProcessQualityGate.java        runs scripts/quality_gate.py (exit 0/1/3)
     └── JobWorker.java                 single background worker thread
 src/main/resources/application.properties
 src/test/java/...                      unit + component tests
@@ -90,6 +92,9 @@ Configuration comes from environment variables:
 | `PORT` | Public HTTP port (default `8080`) |
 | `METRICS_PORT` | Internal Actuator/metrics port (default `9090`) |
 | `WORKER_ENABLED` | Start the background serial worker (default `true`) |
+| `QUALITY_GATE_SCRIPT` | Path to `scripts/quality_gate.py` (default `/app/scripts/quality_gate.py`) |
+| `QUALITY_GATE_PYTHON` | Python with crapper/dryer installed (default `/opt/quality-gate/bin/python`) |
+| `WORKSPACE_ROOT` | Per-job clean clone/workspace root (default `/data/workspaces`) |
 
 ## Deploy
 
