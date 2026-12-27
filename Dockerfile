@@ -44,8 +44,9 @@ RUN python3 -m venv /opt/quality-gate \
 COPY --from=node /usr/local/bin /usr/local/bin
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 
-RUN useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin prguard \
-    && mkdir -p /app /data/workspaces && chown -R prguard:prguard /app /data
+RUN (getent group 10001 >/dev/null || groupadd --gid 10001 prguard) \
+    && (id -u 10001 >/dev/null 2>&1 || useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin prguard) \
+    && mkdir -p /app /data/workspaces && chown -R 10001:10001 /app /data
 
 COPY --from=build --chown=prguard:prguard /build/target/app.jar /app/app.jar
 COPY --chown=prguard:prguard scripts/ /app/scripts/
