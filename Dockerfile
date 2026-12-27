@@ -23,7 +23,8 @@ RUN ./mvnw package -DskipTests -B && \
 # ==============================================================================
 # Stage 3: Runtime image (JDK 21 + Maven + Python quality gate + opencode CLI)
 # ==============================================================================
-FROM eclipse-temurin:21-jdk-jammy AS runtime
+# Python 3.12 (Ubuntu 24.04) is required by crapper >= 3.11.
+FROM eclipse-temurin:21-jdk-noble AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
