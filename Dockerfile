@@ -1,46 +1,38 @@
-# PR Guard image for the OCI k3s box (Ampere / arm64).
-#
-# One image, one process: the FastAPI webhook service and the serial worker
-# (PRGD-9) share the image. The quality gate runs Maven/JaCoCo against the
-# reviewed repository, so the runtime carries JDK 21 + Maven + git + Python.
-FROM eclipse-temurin:21-jdk-jammy AS build
-
-ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-venv python3-pip ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+# ==============================================================================
+# Stage 1: Build the Spring Boot fat JAR (Java 21 / Maven)
+# ==============================================================================
+FROM eclipse-temurin:21-jdk-alpine AS build
 
 WORKDIR /build
-RUN python3 -m venv /opt/venv
-COPY pyproject.toml README.md ./
-COPY pr_guard ./pr_guard
-RUN /opt/venv/bin/pip install --no-cache-dir .
 
-FROM eclipse-temurin:21-jdk-jammy AS runtime
+COPY .mvn/ .mvn/
+COPY mvnw pom.xml ./
+RUN chmod +x mvnw && ./mvnw dependency:go-offline -B
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PATH="/opt/venv/bin:${PATH}" \
-    HOME=/data
+COPY src/ src/
+RUN ./mvnw package -DskipTests -B && \
+    mv target/*.jar target/app.jar
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 git maven ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+# ==============================================================================
+# Stage 2: Runtime image (arm64-friendly Alpine, JDK 21 + Maven + Python)
+# ==============================================================================
+FROM eclipse-temurin:21-jdk-alpine AS runtime
 
-# Explicit numeric UID/GID so Kubernetes can enforce runAsNonRoot.
-RUN useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin prguard \
-    && mkdir -p /app /data && chown -R prguard:prguard /app /data
+# The worker runs `mvn`/JaCoCo against reviewed Java projects, so the runtime
+# carries Maven, git and Python (for scripts/quality_gate.py).
+RUN apk add --no-cache tini git maven python3
 
-COPY --from=build /opt/venv /opt/venv
+RUN addgroup -S -g 10001 prguard && adduser -S -u 10001 -G prguard prguard
+RUN mkdir -p /app /data && chown -R prguard:prguard /app /data
+
+COPY --from=build --chown=prguard:prguard /build/target/app.jar /app/app.jar
+COPY --chown=prguard:prguard scripts/ /app/scripts/
+COPY --chown=prguard:prguard business-review.yaml /app/business-review.yaml
+
+USER prguard
 WORKDIR /app
-COPY --chown=prguard:prguard pr_guard ./pr_guard
-COPY --chown=prguard:prguard scripts ./scripts
-COPY --chown=prguard:prguard business-review.yaml ./business-review.yaml
-COPY --chown=prguard:prguard pyproject.toml README.md ./
-
-USER 10001
 
 EXPOSE 8080 9090
 
-CMD ["python", "-m", "pr_guard"]
+ENTRYPOINT ["tini", "--"]
+CMD ["java", "-Xms256m", "-Xmx768m", "-jar", "app.jar"]

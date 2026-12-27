@@ -16,6 +16,6 @@ spec:
       app.kubernetes.io/component: metrics
   endpoints:
     - port: metrics
-      path: /metrics
+      path: /actuator/prometheus
       interval: 20s
       scrapeTimeout: 10s

@@ -2,9 +2,10 @@
 .github
 .gitignore
 .metrics
-.pytest_cache
-__pycache__
+target
+.venv
 *.pyc
+__pycache__
 tests
 .env
 .env.*

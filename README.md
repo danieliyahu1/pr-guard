@@ -6,6 +6,11 @@ GitHub App that reviews pull requests for small teams: a deterministic
 no workflow files, no secrets, no YAML in the user's repository. Runs on the
 OCI VM.
 
+The service is **Spring Boot 4 / Java 21 / Maven** (same conventions as
+keren-job): Maven wrapper, Spring WebMVC, Actuator + Micrometer Prometheus on a
+dedicated internal port, JUnit tests. Python is used only for
+`scripts/quality_gate.py`.
+
 ## Architecture
 
 ```
@@ -16,31 +21,38 @@ GitHub (pull_request webhook)
    -> GitHub API (check run + PR comment) via App installation token
 ```
 
-One arm64 image on the k3s VM, deployed from `deploy/` by Argo CD. The
-FastAPI webhook API serves `:8080`; Prometheus metrics and probes live on the
-internal `:9090` port.
+One arm64 image on the k3s VM, deployed from `deploy/` by Argo CD. The Spring
+Boot webhook API serves `:8080`; Actuator health probes and `/actuator/prometheus`
+live on the internal `:9090` management port.
 
 ## Project layout
 
 ```
-pr_guard/
-├── app.py            FastAPI app: /webhook (HMAC verification, enqueue), /healthz
-├── events.py         signature check + pull_request event parsing
-├── queue.py          serial queue; newer push for same repo+PR cancels older
-├── metrics.py        Prometheus text metrics (no external client)
-├── metrics_server.py internal :9090 server for /metrics and /healthz
-├── config.py         environment settings
-└── __main__.py       entrypoint (webhook API + metrics server)
+src/main/java/com/danieliyahu1/prguard/
+├── PrGuardApplication.java
+├── config/PrGuardProperties.java      environment / ConfigMap / Secret binding
+├── webhook/
+│   ├── WebhookController.java         POST /webhook
+│   ├── WebhookService.java            verify, filter, enqueue, metrics
+│   ├── WebhookSignature.java          X-Hub-Signature-256 HMAC check
+│   ├── PullRequestEventParser.java    pull_request (opened/synchronize/reopened)
+│   └── PullRequestJob.java
+├── queue/SerialJobQueue.java          serial queue, newer push cancels older
+└── worker/
+    ├── JobHandler.java                job processing contract
+    ├── LoggingJobHandler.java         placeholder until PRGD-9
+    └── JobWorker.java                 single background worker thread
+src/main/resources/application.properties
+src/test/java/...                      unit + component tests
 scripts/
-├── quality_gate.py   deterministic gate moved from keren-job (CRAP 10 / duplication 0.8)
-├── update-manifest.mjs  CI image pin
-└── validate-deploy.mjs  delivery-contract check for deploy/
-business-review.yaml  advisory business-review prompt and model
-deploy/               namespace, Deployment, Services, ConfigMap, ExternalSecret,
-                      VMServiceScrape, Grafana dashboard
-argocd/application.yaml  Argo CD Application manifest to register in oci-k3s-starter
-Dockerfile            arm64 image: JDK 21 + Maven + Python service
-tests/                unit + component tests
+├── quality_gate.py                    deterministic gate moved from keren-job
+├── update-manifest.mjs                CI image pin
+└── validate-deploy.mjs                delivery-contract check for deploy/
+business-review.yaml                   advisory business-review prompt and model
+deploy/                                namespace, Deployment, Services, ConfigMap,
+                                       ExternalSecret, VMServiceScrape, dashboard
+argocd/application.yaml                Argo CD Application manifest for oci-k3s-starter
+Dockerfile                             multi-stage Maven build, arm64 runtime
 ```
 
 ## Tickets
@@ -56,23 +68,18 @@ The MVP work is tracked in Plane project **PR Guard (PRGD)**:
 | PRGD-11 | Check runs and result formatting |
 | PRGD-12 | Deploy service to OCI VM |
 
-The worker handler in `pr_guard/app.py` is a logging placeholder until PRGD-9
-wires in clone/gate/review/posting.
+The worker handler (`LoggingJobHandler`) is a placeholder until PRGD-9 wires in
+clone/gate/review/posting.
 
 ## Run locally
 
 ```bash
-python -m venv .venv
-. .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-pytest
-GITHUB_WEBHOOK_SECRET=dev-secret python -m pr_guard
+./mvnw spring-boot:run
+# or
+./mvnw verify
 ```
 
-The webhook listens on `http://localhost:8080/webhook`; metrics and health are
-on `http://localhost:9090/metrics` and `/healthz`.
-
-## Configuration
+Configuration comes from environment variables:
 
 | Variable | Meaning |
 |---|---|
@@ -81,9 +88,8 @@ on `http://localhost:9090/metrics` and `/healthz`.
 | `GITHUB_APP_PRIVATE_KEY` | App private key PEM, server-side only |
 | `OPENCODE_API_KEY` | Credential for the business-review agent |
 | `PORT` | Public HTTP port (default `8080`) |
-| `METRICS_PORT` | Internal metrics/probe port (default `9090`) |
-| `DATA_DIR` | Writable scratch directory for job workspaces (default `/data`) |
-| `LOG_LEVEL` | Log level (default `info`) |
+| `METRICS_PORT` | Internal Actuator/metrics port (default `9090`) |
+| `WORKER_ENABLED` | Start the background serial worker (default `true`) |
 
 ## Deploy
 
@@ -101,9 +107,11 @@ on `http://localhost:9090/metrics` and `/healthz`.
 
 ## Monitoring
 
-- `/metrics` on internal port `9090` exposes `pr_guard_webhook_requests_total`,
+- `/actuator/health/liveness`, `/actuator/health/readiness`, and
+  `/actuator/prometheus` on internal port `9090`.
+- Metrics emitted: `pr_guard_webhook_requests_total`,
   `pr_guard_jobs_enqueued_total`, `pr_guard_jobs_superseded_total`,
-  `pr_guard_jobs_processed_total`, `pr_guard_queue_depth`, and
-  `pr_guard_build_info`.
+  `pr_guard_jobs_processed_total`, `pr_guard_queue_depth`, plus JVM/process
+  metrics from Actuator.
 - `VMServiceScrape pr-guard` scrapes it every 20 s as `job="pr-guard"`.
 - Grafana dashboard `pr-guard / Overview` (ConfigMap in `observability`).

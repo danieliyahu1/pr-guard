@@ -93,7 +93,7 @@ expect(metricsService.includes("port: 9090"), "metrics Service must expose 9090"
 
 // --- scrape ---------------------------------------------------------------
 expect(scrape.includes("kind: VMServiceScrape"), "a VMServiceScrape must exist");
-expect(scrape.includes("path: /metrics"), "scrape path must be /metrics");
+expect(scrape.includes("path: /actuator/prometheus"), "scrape path must be /actuator/prometheus");
 expect(scrape.includes("port: metrics"), "scrape must target the metrics port");
 expect(scrape.includes("jobLabel: app.kubernetes.io/name"), "scrape must set the job label");
 expect(

@@ -1,5 +1,5 @@
-# Verifies PR Guard on every pull request: Python tests, manifest schema, and
-# the delivery contract in deploy/.
+# Verifies PR Guard on every pull request: Java test suite, manifest schema,
+# and the delivery contract in deploy/.
 name: ci
 
 on:
@@ -17,16 +17,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-java@v4
         with:
-          python-version: "3.12"
-          cache: pip
+          distribution: temurin
+          java-version: "21"
+          cache: maven
 
-      - name: Install and test
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-          pytest
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
+      - name: Build and test
+        run: bash ./mvnw -B -ntp verify
 
       - name: Validate Kubernetes manifest schema
         run: |

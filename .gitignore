@@ -1,10 +1,10 @@
+target/
+.metrics/
+.venv/
 __pycache__/
 *.pyc
-.pytest_cache/
-.venv/
-.metrics/
 .env
 .env.local
-*.egg-info/
-build/
-dist/
+*.iml
+.idea/
+.vscode/

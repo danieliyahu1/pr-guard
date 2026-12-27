@@ -67,16 +67,17 @@ jobs:
         run: |
           REF="${REGISTRY}/${IMAGE}:sha-${GITHUB_SHA}"
           docker run -d --name pr-guard-smoke \
-            --read-only --tmpfs /tmp:rw,size=32m --tmpfs /data:rw,size=64m \
+            --read-only --tmpfs /tmp:rw,size=64m --tmpfs /data:rw,size=64m \
             -e GITHUB_WEBHOOK_SECRET=smoke-secret \
             -p 18080:8080 -p 19090:9090 "${REF}"
-          for _ in $(seq 1 45); do
-            if curl -fsS http://127.0.0.1:19090/healthz >/dev/null 2>&1; then break; fi
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:19090/actuator/health >/dev/null 2>&1; then break; fi
             sleep 2
           done
-          curl -fsS http://127.0.0.1:19090/healthz | grep -q '"status":"ok"'
-          curl -fsS http://127.0.0.1:18080/healthz | grep -q '"status":"ok"'
-          curl -fsS http://127.0.0.1:19090/metrics | grep -q '^pr_guard_build_info'
+          health=$(curl -fsS http://127.0.0.1:19090/actuator/health)
+          echo "health: ${health}"
+          echo "${health}" | grep -q '"status":"UP"'
+          curl -fsS http://127.0.0.1:19090/actuator/prometheus | grep -q '^jvm_memory_used_bytes'
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/webhook -d '{}')
           [ "${code}" = "401" ] || { echo "expected unsigned webhook to be 401, got ${code}" >&2; exit 1; }
 
