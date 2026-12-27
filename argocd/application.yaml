@@ -1,0 +1,25 @@
+# Argo CD - pr-guard. Copy this file to oci-k3s-starter's
+# kubernetes/applications/pr-guard.yaml (Argo watches deploy/ in that repo) to
+# reconcile this repository's deploy/ directory to the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pr-guard
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/danieliyahu1/pr-guard.git
+    targetRevision: HEAD
+    path: deploy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: pr-guard
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

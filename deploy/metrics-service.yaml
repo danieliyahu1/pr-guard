@@ -1,0 +1,19 @@
+# Internal metrics Service. Selects the same pods but exposes only the metrics
+# port; the component label is what VMServiceScrape matches, so the public
+# Service is never a scrape target.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pr-guard-metrics
+  namespace: pr-guard
+  labels:
+    app.kubernetes.io/name: pr-guard
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  selector:
+    app: pr-guard
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics

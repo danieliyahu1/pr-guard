@@ -1,0 +1,120 @@
+# Builds the arm64 PR Guard image on pushes to main, smoke-tests it, publishes
+# it to ghcr.io, then pins the digest into deploy/deployment.yaml and commits
+# that pin. Argo CD reconciles deploy/ to the pinned commit.
+name: publish
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - deploy/**
+  workflow_dispatch:
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE: ${{ github.repository }}
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yaml
+
+  build:
+    if: github.actor != 'github-actions[bot]' && github.ref == 'refs/heads/main'
+    needs: [verify]
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest
+            type=sha,format=long
+
+      - uses: docker/build-push-action@v6
+        id: image
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=pr-guard
+          cache-to: type=gha,mode=max,scope=pr-guard
+
+      # Boot it the way the pod runs it (non-root, read-only rootfs, writable
+      # /tmp and /data) and prove health plus the Prometheus endpoint answer.
+      - name: Smoke test the image
+        run: |
+          REF="${REGISTRY}/${IMAGE}:sha-${GITHUB_SHA}"
+          docker run -d --name pr-guard-smoke \
+            --read-only --tmpfs /tmp:rw,size=32m --tmpfs /data:rw,size=64m \
+            -e GITHUB_WEBHOOK_SECRET=smoke-secret \
+            -p 18080:8080 -p 19090:9090 "${REF}"
+          for _ in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:19090/healthz >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:19090/healthz | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:18080/healthz | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:19090/metrics | grep -q '^pr_guard_build_info'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/webhook -d '{}')
+          [ "${code}" = "401" ] || { echo "expected unsigned webhook to be 401, got ${code}" >&2; exit 1; }
+
+      - name: Smoke test logs
+        if: failure()
+        run: docker logs pr-guard-smoke
+
+      - name: Clean up smoke test
+        if: always()
+        run: docker rm -f pr-guard-smoke || true
+
+  update-manifest:
+    if: github.actor != 'github-actions[bot]' && github.ref == 'refs/heads/main'
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Pin manifest to the published image
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          if [ -z "${DIGEST}" ]; then
+            echo "build job did not report an image digest" >&2
+            exit 1
+          fi
+          REF="${REGISTRY}/${IMAGE}:sha-${GITHUB_SHA}@${DIGEST}"
+          node scripts/update-manifest.mjs deploy/deployment.yaml "${REGISTRY}/${IMAGE}=${REF}"
+
+      - name: Commit manifest handoff
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/deployment.yaml
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: pin image to ${GITHUB_SHA}"
+          git push origin HEAD:main

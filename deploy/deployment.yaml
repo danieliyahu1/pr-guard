@@ -1,0 +1,103 @@
+# PR Guard: webhook API + serial worker in one process on the small arm64 VM.
+# The image is pinned to the triggering commit SHA and registry digest by the
+# publish workflow.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pr-guard
+  namespace: pr-guard
+  labels:
+    app: pr-guard
+    app.kubernetes.io/name: pr-guard
+spec:
+  replicas: 1
+  # Recreate, not RollingUpdate: one job at a time on the shared 2 vCPU box.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pr-guard
+  template:
+    metadata:
+      labels:
+        app: pr-guard
+        app.kubernetes.io/name: pr-guard
+    spec:
+      # The pod never talks to the Kubernetes API, so no token is mounted.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: ghcr.io/danieliyahu1/pr-guard:sha-0000000000000000000000000000000000000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 9090
+          envFrom:
+            - configMapRef:
+                name: pr-guard-config
+          env:
+            - name: GITHUB_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pr-guard-secrets
+                  key: github-webhook-secret
+            - name: GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pr-guard-secrets
+                  key: github-app-private-key
+            - name: OPENCODE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pr-guard-secrets
+                  key: opencode-api-key
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: 1000m
+              memory: 1024Mi
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: data
+          emptyDir:
+            sizeLimit: 2Gi

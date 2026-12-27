@@ -1,0 +1,14 @@
+# Non-secret configuration. Credentials arrive from OCI Vault through
+# pr-guard-secrets; nothing secret belongs in Git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pr-guard-config
+  namespace: pr-guard
+data:
+  PORT: "8080"
+  # Dedicated internal metrics/probes port. Never part of the public Service.
+  METRICS_PORT: "9090"
+  DATA_DIR: /data
+  LOG_LEVEL: info
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError

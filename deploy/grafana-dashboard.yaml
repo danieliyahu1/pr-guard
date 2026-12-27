@@ -1,0 +1,153 @@
+# Application overview dashboard. The Grafana sidecar picks up ConfigMaps
+# labelled grafana_dashboard: "1" in the observability namespace.
+#
+# Queries target series this deployment actually produces:
+#   - pr_guard_webhook_requests_total / pr_guard_jobs_enqueued_total /
+#     pr_guard_jobs_superseded_total / pr_guard_jobs_processed_total /
+#     pr_guard_queue_depth come from the /metrics scrape (job="pr-guard").
+#   - container_* / kube_pod_container_* come from the platform's kubelet and
+#     kube-state-metrics scrapes, filtered by namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pr-guard-dashboard
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"
+data:
+  pr-guard-overview.json: |
+    {
+      "uid": "pr-guard-overview",
+      "title": "pr-guard / Overview",
+      "tags": ["pr-guard"],
+      "timezone": "UTC",
+      "editable": false,
+      "schemaVersion": 39,
+      "refresh": "30s",
+      "time": { "from": "now-6h", "to": "now" },
+      "templating": { "list": [] },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Webhook requests",
+          "description": "Webhook requests handled in the selected range.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum(increase(pr_guard_webhook_requests_total{job=\"pr-guard\"}[$__range])) or vector(0)", "legendFormat": "requests" }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Jobs processed",
+          "description": "Worker jobs finished, by outcome.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum by (outcome) (increase(pr_guard_jobs_processed_total{job=\"pr-guard\"}[$__range]))", "legendFormat": "{{outcome}}" }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Queue depth",
+          "description": "Jobs waiting in the serial queue right now.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "max(pr_guard_queue_depth{job=\"pr-guard\"}) or vector(0)", "legendFormat": "queued" }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Containers ready",
+          "description": "Ready containers in the pr-guard pod. Expect 1.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0, "min": 0, "max": 1, "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum(kube_pod_container_status_ready{namespace=\"pr-guard\"}) or vector(0)", "legendFormat": "ready" }
+          ]
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "Webhook results",
+          "description": "Webhook request rate split by result (queued, ignored, unauthorized, invalid).",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+          "fieldConfig": { "defaults": { "unit": "reqps", "decimals": 2 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum by (result) (rate(pr_guard_webhook_requests_total{job=\"pr-guard\"}[$__rate_interval]))", "legendFormat": "{{result}}" }
+          ]
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "Jobs enqueued and superseded",
+          "description": "Push events accepted versus older PR runs cancelled by a newer push.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum(rate(pr_guard_jobs_enqueued_total{job=\"pr-guard\"}[$__rate_interval]))", "legendFormat": "enqueued" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum(rate(pr_guard_jobs_superseded_total{job=\"pr-guard\"}[$__rate_interval]))", "legendFormat": "superseded" }
+          ]
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "Queue depth",
+          "description": "Jobs waiting in the serial queue.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "max(pr_guard_queue_depth{job=\"pr-guard\"})", "legendFormat": "queued" }
+          ]
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "Jobs by outcome",
+          "description": "Worker jobs finished, split into done and error.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "sum by (outcome) (increase(pr_guard_jobs_processed_total{job=\"pr-guard\"}[$__rate_interval]))", "legendFormat": "{{outcome}}" }
+          ]
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "Container memory (working set)",
+          "description": "Memory as the kubelet reports it.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 21 },
+          "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 0 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "container_memory_working_set_bytes{namespace=\"pr-guard\",container=\"app\"}", "legendFormat": "{{container}}" }
+          ]
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "Container CPU and restarts",
+          "description": "CPU and restart count of the app container.",
+          "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 21 },
+          "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] },
+          "targets": [
+            { "refId": "A", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "rate(container_cpu_usage_seconds_total{namespace=\"pr-guard\",container=\"app\"}[$__rate_interval])", "legendFormat": "cpu cores" },
+            { "refId": "B", "datasource": { "type": "prometheus", "uid": "VictoriaMetrics" }, "expr": "kube_pod_container_status_restarts_total{namespace=\"pr-guard\"}", "legendFormat": "restarts" }
+          ]
+        }
+      ]
+    }

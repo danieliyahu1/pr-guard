@@ -1,0 +1,19 @@
+# Public application Service. The environment's routing layer reaches this
+# ClusterIP directly. The metrics port is deliberately absent: probes and
+# scraping use pr-guard-metrics, so nothing operational is publicly reachable.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pr-guard
+  namespace: pr-guard
+  labels:
+    app: pr-guard
+    app.kubernetes.io/name: pr-guard
+spec:
+  type: ClusterIP
+  selector:
+    app: pr-guard
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -1,0 +1,21 @@
+# Tells the VictoriaMetrics operator to scrape the pr-guard metrics Service.
+# jobLabel makes series carry job="pr-guard", matching the Grafana dashboard.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: pr-guard
+  namespace: pr-guard
+  labels:
+    app.kubernetes.io/name: pr-guard
+    app.kubernetes.io/component: metrics
+spec:
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pr-guard
+      app.kubernetes.io/component: metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 20s
+      scrapeTimeout: 10s

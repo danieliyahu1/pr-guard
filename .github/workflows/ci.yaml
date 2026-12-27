@@ -1,0 +1,37 @@
+# Verifies PR Guard on every pull request: Python tests, manifest schema, and
+# the delivery contract in deploy/.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install and test
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pytest
+
+      - name: Validate Kubernetes manifest schema
+        run: |
+          docker run --rm -v "$PWD/deploy:/deploy" ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -ignore-missing-schemas -summary /deploy
+
+      - name: Validate delivery contract (image pin, probes, scrape, dashboard)
+        run: node scripts/validate-deploy.mjs
